@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { NOTE_INCLUDE, toNoteItem, type VerseNoteItem } from "@/lib/notes";
 import { getPassageLeitwords } from "@/lib/leitwords";
 import type { PassageMark, PassageMitzvahMark, PassageNikudMark, PassageNote, PassageSection, PassageVerse } from "@/lib/passage";
-import { compareRefs, getParashiyot, parseRef, refKey, type VerseRef } from "@/lib/divisions";
+import { compareRefs, getParashiyot, getSectionBreaks, parseRef, refKey, type VerseRef } from "@/lib/divisions";
 import { getCompletionEvents } from "@/lib/progress";
 import { readerNikudMarks } from "@/lib/readerNikudMarks";
 import { mitzvahMarks } from "@/lib/mitzvot";
@@ -66,6 +66,8 @@ export async function GET(request: NextRequest) {
       const title = p.clipped && firstVerse ? firstWords(firstVerse.text) : p.title;
       return { ...p, title, leitwords: leit.sections[i] };
     });
+
+    const breaks = getSectionBreaks(book, from, to);
 
     const session = await auth();
     let readVerses: string[] = [];
@@ -152,7 +154,7 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      verses, chapterVerseCounts, specialLetters, versionNotes, nikudMarks, mitzvot, leitwords: leit.passage, sections,
+      verses, chapterVerseCounts, specialLetters, versionNotes, nikudMarks, mitzvot, leitwords: leit.passage, sections, breaks,
       readVerses, completedChapters, partialChapters, completedBooks, partialBooks, favoriteVerses, favoriteChapters, favoriteParashiyot, notes,
     });
   } catch {

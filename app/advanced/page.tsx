@@ -4,7 +4,7 @@ import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { toHebrewNumeral } from "@/lib/tanakh";
-import HeartIcon from "@/app/components/HeartIcon";
+import VerseFilterChips, { NO_FILTERS, type VerseFilters } from "./VerseFilterChips";
 import LetterSearch from "./LetterSearch";
 import EventsSearch from "./EventsSearch";
 import RootLetters from "./RootLetters";
@@ -144,8 +144,8 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
   const [tab, setTab] = useState<Tab>(TABS.find((t) => t.id === tabParam)?.id ?? "basic");
   const [basicQ, setBasicQ] = useState("");
   const [scope, setScope] = useState<typeof SCOPES[number]["id"]>("tanakh");
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [lastFavoritesOnly, setLastFavoritesOnly] = useState(false);
+  const [filters, setFilters] = useState<VerseFilters>(NO_FILTERS);
+  const [lastFilters, setLastFilters] = useState<VerseFilters>(NO_FILTERS);
   const [nikudMode, setNikudMode] = useState(false);
   const [lastNikudMode, setLastNikudMode] = useState(false);
   const [nikudKeyboard, setNikudKeyboard] = useState(false);
@@ -247,35 +247,40 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
       .catch(() => setMishkalList([]));
   }, [tab, mishkalList]);
 
-  function favParam(fav: boolean) {
-    return fav ? "&favoritesOnly=1" : "";
+  function filterParam(f: VerseFilters) {
+    return (f.favorites ? "&favoritesOnly=1" : "") + (f.unread ? "&unreadOnly=1" : "");
+  }
+
+  function applyFilters(params: URLSearchParams, f: VerseFilters) {
+    if (f.favorites) params.set("favoritesOnly", "1");
+    if (f.unread) params.set("unreadOnly", "1");
   }
 
   function nikudParam(n: boolean) {
     return n ? "&nikud=1" : "";
   }
 
-  function rootUrl(rootValue: string, stemValue: string, formValue: string, scopeValue: string, view: "direct" | "etymological", p: number, fav: boolean) {
+  function rootUrl(rootValue: string, stemValue: string, formValue: string, scopeValue: string, view: "direct" | "etymological", p: number, f: VerseFilters) {
     const params = new URLSearchParams({ scope: scopeValue, view, page: String(p) });
     if (rootValue) params.set("root", rootValue);
     if (stemValue && stemValue !== "all") params.set("stem", stemValue);
     if (formValue && formValue !== "all") params.set("form", formValue);
-    if (fav) params.set("favoritesOnly", "1");
+    applyFilters(params, f);
     return `/api/verses/root?${params.toString()}`;
   }
 
-  function mishkalUrl(m: typeof lastMishkal, scopeValue: string, p: number, fav: boolean) {
+  function mishkalUrl(m: typeof lastMishkal, scopeValue: string, p: number, f: VerseFilters) {
     const params = new URLSearchParams({ mishkal: m.mishkal, scope: scopeValue, page: String(p) });
     if (m.kind !== "all") params.set("kind", m.kind);
     if (m.root) params.set("root", m.root);
-    if (fav) params.set("favoritesOnly", "1");
+    applyFilters(params, f);
     return `/api/verses/mishkal?${params.toString()}`;
   }
 
-  function etymologyUrl(wordValue: string, scopeValue: string, groupKey: string | null, p: number, fav: boolean) {
+  function etymologyUrl(wordValue: string, scopeValue: string, groupKey: string | null, p: number, f: VerseFilters) {
     const params = new URLSearchParams({ word: wordValue, scope: scopeValue, page: String(p) });
     if (groupKey) params.set("group", groupKey);
-    if (fav) params.set("favoritesOnly", "1");
+    applyFilters(params, f);
     return `/api/verses/etymology?${params.toString()}`;
   }
 
@@ -294,10 +299,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     if (basicQ.trim().length < 2) return;
     setLastBasicQ(basicQ.trim());
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setLastNikudMode(nikudMode);
     setPage(p);
-    search(`/api/verses/substring?q=${encodeURIComponent(nikudMode ? pointedQuery(basicQ) : basicQ.trim())}&scope=${scope}&whole=1&page=${p}${favParam(favoritesOnly)}${nikudParam(nikudMode)}`, p === 1);
+    search(`/api/verses/substring?q=${encodeURIComponent(nikudMode ? pointedQuery(basicQ) : basicQ.trim())}&scope=${scope}&whole=1&page=${p}${filterParam(filters)}${nikudParam(nikudMode)}`, p === 1);
   }
 
   function handleSubstring(e: React.FormEvent, p = 1) {
@@ -305,10 +310,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     if (substringQ.trim().length < 2) return;
     setLastSubstringQ(substringQ.trim());
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setLastNikudMode(nikudMode);
     setPage(p);
-    search(`/api/verses/substring?q=${encodeURIComponent(nikudMode ? pointedQuery(substringQ) : substringQ.trim())}&scope=${scope}&page=${p}${favParam(favoritesOnly)}${nikudParam(nikudMode)}`, p === 1);
+    search(`/api/verses/substring?q=${encodeURIComponent(nikudMode ? pointedQuery(substringQ) : substringQ.trim())}&scope=${scope}&page=${p}${filterParam(filters)}${nikudParam(nikudMode)}`, p === 1);
   }
 
   function goToPage(p: number) {
@@ -316,13 +321,13 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     if (tab === "basic" || tab === "substring") {
       const q = tab === "basic" ? lastBasicQ : lastSubstringQ;
       const whole = tab === "basic" ? "&whole=1" : "";
-      search(`/api/verses/substring?q=${encodeURIComponent(lastNikudMode ? pointedQuery(q) : q)}&scope=${lastScope}${whole}&page=${p}${favParam(lastFavoritesOnly)}${nikudParam(lastNikudMode)}`, false);
+      search(`/api/verses/substring?q=${encodeURIComponent(lastNikudMode ? pointedQuery(q) : q)}&scope=${lastScope}${whole}&page=${p}${filterParam(lastFilters)}${nikudParam(lastNikudMode)}`, false);
     } else if (tab === "root") {
-      search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, rootView, p, lastFavoritesOnly), false);
+      search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, rootView, p, lastFilters), false);
     } else if (tab === "etymology") {
-      search(etymologyUrl(lastWordQ, lastScope, lastActiveGroupKey, p, lastFavoritesOnly), false);
+      search(etymologyUrl(lastWordQ, lastScope, lastActiveGroupKey, p, lastFilters), false);
     } else if (tab === "mishkal") {
-      search(mishkalUrl(lastMishkal, lastScope, p, lastFavoritesOnly), false);
+      search(mishkalUrl(lastMishkal, lastScope, p, lastFilters), false);
     }
   }
 
@@ -344,10 +349,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     setLastStem(stem);
     setLastVerbForm(verbForm);
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setRootView("direct");
     setPage(p);
-    search(rootUrl(rootQ.trim(), stem, verbForm, scope, "direct", p, favoritesOnly), p === 1);
+    search(rootUrl(rootQ.trim(), stem, verbForm, scope, "direct", p, filters), p === 1);
   }
 
   // From the roots-by-letters tab, the word analysis or a ?root= link: run the regular root
@@ -362,10 +367,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     setLastStem("all");
     setLastVerbForm("all");
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setRootView(view);
     setPage(1);
-    search(rootUrl(root, "all", "all", scope, view, 1, favoritesOnly), true);
+    search(rootUrl(root, "all", "all", scope, view, 1, filters), true);
   }
 
   function pickFamily(root: string) {
@@ -393,7 +398,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
   function switchRootView(view: "direct" | "etymological") {
     if (view === rootView) return;
     setRootView(view);
-    search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, view, 1, lastFavoritesOnly), true);
+    search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, view, 1, lastFilters), true);
   }
 
   function handleEtymology(e: React.FormEvent, p = 1) {
@@ -401,9 +406,9 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     if (wordQ.trim().length < 2) return;
     setLastWordQ(wordQ.trim());
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setPage(p);
-    search(etymologyUrl(wordQ.trim(), scope, null, p, favoritesOnly), p === 1);
+    search(etymologyUrl(wordQ.trim(), scope, null, p, filters), p === 1);
   }
 
   function handleMishkal(e: React.FormEvent) {
@@ -412,16 +417,16 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     const m = { mishkal: mishkalQ, kind: mishkalKind, root: mishkalRoot.trim() };
     setLastMishkal(m);
     setLastScope(scope);
-    setLastFavoritesOnly(favoritesOnly);
+    setLastFilters(filters);
     setPage(1);
-    search(mishkalUrl(m, scope, 1, favoritesOnly), true);
+    search(mishkalUrl(m, scope, 1, filters), true);
   }
 
   function switchGroup(key: string) {
     if (key === activeGroupKey) return;
     setActiveGroupKey(key);
     setLastActiveGroupKey(key);
-    search(etymologyUrl(lastWordQ, lastScope, key, 1, lastFavoritesOnly), true);
+    search(etymologyUrl(lastWordQ, lastScope, key, 1, lastFilters), true);
   }
 
   const isEmpty = searched && !loading && (
@@ -471,16 +476,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
         ))}
 
         {session && tab !== "rootLetters" && tab !== "analyze" && tab !== "leitwords" && (
-          <label className="flex items-center gap-1.5 text-sm text-stone-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={favoritesOnly}
-              onChange={(e) => setFavoritesOnly(e.target.checked)}
-              className="w-4 h-4 accent-red-600 cursor-pointer"
-            />
-            <HeartIcon filled={favoritesOnly} size={15} />
-            חפש רק באהובים ביותר שלי
-          </label>
+          <VerseFilterChips value={filters} onChange={setFilters} />
         )}
 
         {(tab === "basic" || tab === "substring") && (
@@ -782,6 +778,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
         isEmpty ? (
           tab === "mishkal" ? (
             <p className="text-stone-500 text-center py-6">לא נמצאו מילים במשקל הזה בסינון שנבחר</p>
+          ) : lastFilters.favorites || lastFilters.unread ? (
+            <p className="text-stone-500 text-center py-6">
+              אין תוצאות {lastFilters.favorites && lastFilters.unread ? "באהובים שעוד לא קראת" : lastFilters.favorites ? "באהובים שלך" : "בפסוקים שעוד לא קראת"}
+            </p>
           ) : (
             <NotSeeded />
           )

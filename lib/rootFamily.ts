@@ -148,12 +148,13 @@ export function groupByVerse(wordRows: WordRow[], bookIds: string[] | null, excl
 // Restricts a verse map to only the keys present in the favorites set (no-op when inactive).
 // When it does filter, the occurrence count is re-approximated from the remaining forms,
 // since the original word-level count no longer applies to the reduced verse set.
-export function filterToFavorites(map: Map<string, VerseGroup>, occurrences: number, favoriteKeys: Set<string> | null): { map: Map<string, VerseGroup>; occurrences: number } {
-  if (!favoriteKeys) return { map, occurrences };
+// Keeps the verses (keys "book|chapter|verse") the user's search filters allow (lib/favorites.ts)
+export function filterVerses(map: Map<string, VerseGroup>, occurrences: number, keep: ((key: string) => boolean) | null): { map: Map<string, VerseGroup>; occurrences: number } {
+  if (!keep) return { map, occurrences };
   const filtered = new Map<string, VerseGroup>();
   let filteredOccurrences = 0;
   for (const [key, value] of map) {
-    if (favoriteKeys.has(key)) {
+    if (keep(key)) {
       filtered.set(key, value);
       filteredOccurrences += value.forms.size;
     }

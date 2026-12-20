@@ -22,6 +22,7 @@ export type PassageResponse = {
   mitzvot: PassageMitzvahMark[];
   leitwords: Leitword[];
   sections: PassageSection[];
+  breaks: { at: VerseRef; type: "פ" | "ס" }[]; // open / closed sections ending in the passage
   readVerses: string[]; // "chapter:verse"
   favoriteVerses: string[];
   completedChapters: number[];

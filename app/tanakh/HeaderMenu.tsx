@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 // A compact header button that opens a floating panel over the page (so opening it doesn't push
 // the reader down). Closes on an outside click or Escape.
-export default function HeaderMenu({ label, icon, badge = 0, children }: {
+export default function HeaderMenu({ label, icon, badge = 0, panelClass = "w-52", children }: {
   label: string;
   icon: ReactNode;
   badge?: number;
+  panelClass?: string;
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ export default function HeaderMenu({ label, icon, badge = 0, children }: {
         </svg>
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-2 z-30 w-52 rounded-xl border border-stone-200 bg-white shadow-xl p-2.5 animate-modal-enter">
+        <div className={`absolute top-full left-0 mt-2 z-30 ${panelClass} rounded-xl border border-stone-200 bg-white shadow-xl p-2.5 animate-modal-enter`}>
           {children(() => setOpen(false))}
         </div>
       )}

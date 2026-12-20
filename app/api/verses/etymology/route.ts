@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { scopeBookIds } from "@/lib/tanakh";
-import { getCurrentUserId, getFavoriteVerseKeySet } from "@/lib/favorites";
+import { getVerseFilter, verseFilterPredicate } from "@/lib/favorites";
 import {
   stripDiacritics,
   collectRootFamily,
@@ -10,7 +10,7 @@ import {
   fetchStrongsMeta,
   fetchWordRows,
   groupByVerse,
-  filterToFavorites,
+  filterVerses,
   resolveVerseGroup,
   PAGE_SIZE,
   type WordRow,
@@ -44,14 +44,10 @@ export async function GET(req: NextRequest) {
 
   const bookIds = scopeBookIds(scope);
 
-  // Favorites-only filter — restrict results to the signed-in user's favorited verses
-  const favoritesOnly = searchParams.get("favoritesOnly") === "1";
-  let favoriteKeys: Set<string> | null = null;
-  if (favoritesOnly) {
-    const userId = await getCurrentUserId();
-    if (!userId) return NextResponse.json({ results: [], total: 0, pages: 1, page, pageSize: PAGE_SIZE, groups: [] });
-    favoriteKeys = await getFavoriteVerseKeySet(userId);
-  }
+  // The user's filters: only favorites, only verses not read yet
+  const filter = await getVerseFilter(searchParams);
+  if (filter === "signedOut") return NextResponse.json({ results: [], total: 0, pages: 1, page, pageSize: PAGE_SIZE, groups: [] });
+  const keep = await verseFilterPredicate(filter);
 
   // Step 1: resolve the typed word to seed Strong's number(s) — same lookup as /api/verses/root
   type SeedRow = { number: string; lemmaHe: string; definition: string };
@@ -73,7 +69,7 @@ export async function GET(req: NextRequest) {
       ...nums.map((n) => `%${n}`)
     );
     const grouped = groupByVerse(wordRows, bookIds, new Set());
-    const { map: verseMap, occurrences } = filterToFavorites(grouped.verseMap, grouped.occurrences, favoriteKeys);
+    const { map: verseMap, occurrences } = filterVerses(grouped.verseMap, grouped.occurrences, keep);
     const { results, total, pages } = await resolveVerseGroup(verseMap, page);
     return NextResponse.json({ results, total, occurrences, pages, page, pageSize: PAGE_SIZE, groups: [], fallback: true });
   }
@@ -102,7 +98,7 @@ export async function GET(req: NextRequest) {
     const family = new Set<string>([...(await collectRootFamily(g.rootNumbers)), ...g.seedNumbers]);
     const wordRows = await fetchWordRows([...family], null);
     const grouped = groupByVerse(wordRows, bookIds, new Set());
-    const { map: verseMap, occurrences } = filterToFavorites(grouped.verseMap, grouped.occurrences, favoriteKeys);
+    const { map: verseMap, occurrences } = filterVerses(grouped.verseMap, grouped.occurrences, keep);
     groups.push({ key: sig, seedNumbers: g.seedNumbers, rootNumbers: g.rootNumbers, verseMap, occurrences });
   }
 

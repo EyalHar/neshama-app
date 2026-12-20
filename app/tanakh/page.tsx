@@ -19,14 +19,17 @@ import { inRef, type PassageMark, type PassageMitzvahMark, type PassageNikudMark
 import type { Leitword } from "@/lib/leitwords";
 import CelebrationModal, { type CelebrationData } from "./CelebrationModal";
 import LeitwordChips from "./LeitwordChips";
-import GematriaSettings from "./GematriaSettings";
 import GematriaOverlay, { hasTextSelection, isTouchWordTap } from "./GematriaOverlay";
 import { parseGematriaMethods } from "@/lib/gematria";
 import { playCelebrationSound } from "./sound";
 import WeeklyReadings, { type WeeklyKind } from "./WeeklyReadings";
 import HeaderMenu from "./HeaderMenu";
-import { CUSTOM_KEY, CUSTOMS, parseCustom } from "@/lib/custom";
+import { CUSTOM_KEY, parseCustom } from "@/lib/custom";
 import PageHeader from "@/app/components/PageHeader";
+import { FONT_SIZES, mapRange, parseFontSize, parseTextView, shownText } from "@/lib/readerText";
+import ScrollView from "./ScrollView";
+import ReaderSettings from "./ReaderSettings";
+import OfflineNotice from "./OfflineNotice";
 
 const SHOW_SPECIAL_KEY = "tanakh-show-special-letters";
 const QAMATS_QATAN_KEY = "tanakh-show-qamats-qatan";
@@ -34,15 +37,12 @@ const SILENT_KEY = "tanakh-gray-silent-letters";
 const SPECIAL_NIKUD_KEY = "tanakh-show-special-nikud";
 const MITZVOT_KEY = "tanakh-show-mitzvot";
 const KETIV_QERE_KEY = "tanakh-ketiv-qere";
-const KETIV_QERE_OPTIONS: { id: KetivQere; label: string; title: string }[] = [
-  { id: "both", label: "שניהם", title: "הכתיב בסוגריים עגולים והקרי בסוגריים מרובעים" },
-  { id: "qere", label: "קרי", title: "רק המילים כפי שקוראים אותן" },
-  { id: "ketiv", label: "כתיב", title: "רק המילים כפי שהן כתובות" },
-];
-const parseKetivQere = (v: string | null): KetivQere => KETIV_QERE_OPTIONS.find((o) => o.id === v)?.id ?? "both";
+const parseKetivQere = (v: string | null): KetivQere => (v === "qere" || v === "ketiv" ? v : "both");
 const GEMATRIA_KEY = "tanakh-show-gematria";
 const GEMATRIA_METHODS_KEY = "tanakh-gematria-methods";
 const DIVISION_KEY = "tanakh-division";
+const TEXT_VIEW_KEY = "tanakh-text-view";
+const FONT_SIZE_KEY = "tanakh-font-size";
 const PREFS_EVENT = "tanakh-prefs-change";
 
 // Reader preferences live in localStorage; useSyncExternalStore keeps SSR (no localStorage) consistent
@@ -105,6 +105,7 @@ function TanakhReader() {
   const [versesLoadedFor, setVersesLoadedFor] = useState(""); // passage key the current `verses` belong to
   const [chapterVerseCounts, setChapterVerseCounts] = useState<Record<number, number>>({});
   const [sections, setSections] = useState<PassageSection[]>([]);
+  const [breaks, setBreaks] = useState<PassageResponse["breaks"]>([]);
   const [specialLetters, setSpecialLetters] = useState<PassageMark[]>([]);
   const [nikudMarks, setNikudMarks] = useState<PassageNikudMark[]>([]);
   const [mitzvot, setMitzvot] = useState<PassageMitzvahMark[]>([]);
@@ -148,7 +149,11 @@ function TanakhReader() {
   const custom = useSyncExternalStore(subscribePrefs, () => parseCustom(localStorage.getItem(CUSTOM_KEY)), () => "ashkenazi" as const);
   const divisionPref = useSyncExternalStore(subscribePrefs, () => localStorage.getItem(DIVISION_KEY) === "units", () => false);
   const showGematria = useSyncExternalStore(subscribePrefs, () => localStorage.getItem(GEMATRIA_KEY) === "1", () => false);
-  const activeSettings = [showSpecialLetters, showQamatsQatan, graySilent, showSpecialNikud, showMitzvot, showGematria, ketivQere !== "both"].filter(Boolean).length;
+  const textView = useSyncExternalStore(subscribePrefs, () => parseTextView(localStorage.getItem(TEXT_VIEW_KEY)), () => "full" as const);
+  const fontSizeIndex = useSyncExternalStore(subscribePrefs, () => parseFontSize(localStorage.getItem(FONT_SIZE_KEY)), () => 1);
+  const fontSize = FONT_SIZES[fontSizeIndex];
+  const scrollView = textView === "scroll";
+  const activeSettings = [showSpecialLetters, showQamatsQatan, graySilent, showSpecialNikud, showMitzvot, showGematria, ketivQere !== "both", textView !== "full", fontSizeIndex !== 1].filter(Boolean).length;
   const gematriaMethods = parseGematriaMethods(
     useSyncExternalStore(subscribePrefs, () => localStorage.getItem(GEMATRIA_METHODS_KEY) ?? "", () => "")
   );
@@ -166,7 +171,9 @@ function TanakhReader() {
   const unitNoun = kind === "parashot" ? "בפרשה" : kind === "parashiyot" ? "בפרשייה" : "בפרק";
   const unitName = kind === "parashot" ? "פרשה" : kind === "parashiyot" ? "פרשייה" : "פרק";
 
-  const kqParam = ketivQere === "both" ? "" : `&kq=${ketivQere}`;
+  // A scroll is written in the ketiv
+  const kqMode = scrollView ? "ketiv" : ketivQere;
+  const kqParam = kqMode === "both" ? "" : `&kq=${kqMode}`;
   const passageKey = (currentUnit
     ? `${selectedBook.id}|${currentUnit.start.join(":")}-${currentUnit.end.join(":")}`
     : `${selectedBook.id}|${selectedChapter}`) + kqParam;
@@ -250,6 +257,7 @@ function TanakhReader() {
       setVerses(data.verses ?? []);
       setChapterVerseCounts(data.chapterVerseCounts ?? {});
       setSections(data.sections ?? []);
+      setBreaks(data.breaks ?? []);
       setSpecialLetters(data.specialLetters ?? []);
       setNikudMarks(data.nikudMarks ?? []);
       setMitzvot(data.mitzvot ?? []);
@@ -661,6 +669,8 @@ function TanakhReader() {
     // Source of this verse when collected into a notebook page
     const citation = `${selectedBook.he} ${refLabel([v.chapter, v.verse])}`;
     const verseHref = `/tanakh?book=${encodeURIComponent(selectedBook.id)}&chapter=${v.chapter}&verse=${v.verse}`;
+    const shown = shownText(v.text, textView, { book: selectedBook.id, chapter: v.chapter, verse: v.verse });
+    const inVerse = <T extends { chapter: number; verse: number }>(list: T[]) => list.filter((m) => m.chapter === v.chapter && m.verse === v.verse);
     return (
       <Fragment key={k}>
         {newChapter && <p data-collect-skip="" className="px-4 pt-2 text-xs font-bold text-stone-400">פרק {toHebrewNumeral(v.chapter)}</p>}
@@ -680,17 +690,23 @@ function TanakhReader() {
             <span data-collect-skip="" className={`text-xs font-mono mt-1 min-w-[1.5rem] ${isRead ? "text-amber-500" : "text-stone-300"}`}>
               {toHebrewNumeral(v.verse)}
             </span>
-            <p data-gtext="" data-collect-source={citation} data-collect-href={verseHref} className={`text-lg leading-relaxed flex-1 ${isRead ? "text-amber-800" : "text-stone-700"}`}>
+            <p
+              data-gtext=""
+              data-collect-source={citation}
+              data-collect-href={verseHref}
+              style={{ fontSize: `${fontSize}rem` }}
+              className={`leading-relaxed flex-1 ${isRead ? "text-amber-800" : "text-stone-700"}`}
+            >
               <VerseText
-                text={v.text}
+                text={shown.text}
                 words={showGematria}
-                marks={showSpecialLetters ? specialLetters.filter((m) => m.chapter === v.chapter && m.verse === v.verse) : undefined}
-                highlights={activeForms?.[k] ? findWordRanges(v.text, new Set(activeForms[k])) : undefined}
-                notes={versionNotes.filter((n) => n.chapter === v.chapter && n.verse === v.verse)}
+                marks={showSpecialLetters ? inVerse(specialLetters).map((m) => mapRange(m, shown.map)) : undefined}
+                highlights={activeForms?.[k] ? findWordRanges(shown.text, new Set(activeForms[k])) : undefined}
+                notes={inVerse(versionNotes).map((n) => ({ ...n, at: shown.map[n.at] }))}
                 qamatsQatan={showQamatsQatan}
-                silent={graySilent ? silentLetterRanges(v.text) : undefined}
-                nikud={showSpecialNikud ? nikudMarks.filter((m) => m.chapter === v.chapter && m.verse === v.verse) : undefined}
-                mitzvot={showMitzvot ? mitzvot.filter((m) => m.chapter === v.chapter && m.verse === v.verse) : undefined}
+                silent={graySilent ? silentLetterRanges(shown.text) : undefined}
+                nikud={showSpecialNikud ? inVerse(nikudMarks).map((m) => mapRange(m, shown.map)) : undefined}
+                mitzvot={showMitzvot ? inVerse(mitzvot).map((m) => mapRange(m, shown.map)) : undefined}
               />
             </p>
             {session && (
@@ -822,7 +838,7 @@ function TanakhReader() {
         />
       )}
 
-      {showGematria && <GematriaOverlay methods={gematriaMethods} />}
+      {showGematria && !scrollView && <GematriaOverlay methods={gematriaMethods} />}
 
       {toast && (
         <div className="fixed bottom-6 inset-x-0 z-40 flex justify-center pointer-events-none px-4">
@@ -830,7 +846,7 @@ function TanakhReader() {
         </div>
       )}
 
-      <div className="max-w-3xl mx-auto px-4 py-8">
+      <div className={`${scrollView ? "max-w-6xl" : "max-w-3xl"} mx-auto px-4 py-8`}>
         {/* Header */}
         <PageHeader
           title="קריאת תנ״ך"
@@ -872,6 +888,7 @@ function TanakhReader() {
             </HeaderMenu>
             <HeaderMenu
               label="הגדרות תצוגה"
+              panelClass="w-auto"
               badge={activeSettings}
               icon={
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" className="w-4 h-4">
@@ -882,94 +899,22 @@ function TanakhReader() {
               }
             >
               {() => (
-                <div className="flex flex-col gap-1.5">
-                <label className="flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={showSpecialLetters}
-                    onChange={(e) => setPref(SHOW_SPECIAL_KEY, e.target.checked ? "1" : "0")}
-                    className="accent-amber-600 w-3.5 h-3.5"
-                  />
-                  הצג אותיות מיוחדות
-                </label>
-                <label className="flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none" title="אות שמתחתיה קמץ קטן (קָמָץ חָטוּף) נצבעת בכחול">
-                  <input
-                    type="checkbox"
-                    checked={showQamatsQatan}
-                    onChange={(e) => setPref(QAMATS_QATAN_KEY, e.target.checked ? "1" : "0")}
-                    className="accent-sky-600 w-3.5 h-3.5"
-                  />
-                  סמן קמץ קטן <span className="text-sm text-stone-700">(<span className="text-sky-700">כׇּ</span>ל)</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none" title="אות שנכתבת ואינה נשמעת, כשזה לא מובן מאליו, נצבעת באפור בהיר: א׳ אחרי אות שימוש, כמו וֵאלֹהֵי ולֵאמֹר. א׳ רגילה כמו ברֹאשׁ ובלֹא נשארת רגילה">
-                  <input
-                    type="checkbox"
-                    checked={graySilent}
-                    onChange={(e) => setPref(SILENT_KEY, e.target.checked ? "1" : "0")}
-                    className="accent-stone-500 w-3.5 h-3.5"
-                  />
-                  אותיות שאינן נהגות באפור <span className="text-sm text-stone-700">(וֵ<span className="text-stone-400">א</span>לֹהֵי)</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none" title="דגש באותיות גרוניות, נקודות על האותיות, חטף תחת אות שאינה גרונית, דחיק ואתי מרחיק; העבר את העכבר על האות לפירוט">
-                  <input
-                    type="checkbox"
-                    checked={showSpecialNikud}
-                    onChange={(e) => setPref(SPECIAL_NIKUD_KEY, e.target.checked ? "1" : "0")}
-                    className="accent-rose-600 w-3.5 h-3.5"
-                  />
-                  הדגש ניקוד מיוחד
-                </label>
-                <label className="flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none" title="המילים שמהן נלמדת כל אחת מתרי״ג המצוות לפי ספר החינוך: קו ירוק למצוות עשה, אדום למצוות לא תעשה; ריחוף מציג את המצווה. מקור: ספר החינוך, מהדורת ספריא המנוקדת (CC0)">
-                  <input
-                    type="checkbox"
-                    checked={showMitzvot}
-                    onChange={(e) => setPref(MITZVOT_KEY, e.target.checked ? "1" : "0")}
-                    className="accent-emerald-600 w-3.5 h-3.5"
-                  />
-                  מקור המצוות (<a href="https://www.sefaria.org/Sefer_HaChinukh?lang=he" target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="underline decoration-dotted hover:text-emerald-700">ספר החינוך</a>)
-                </label>
-                <GematriaSettings
-                  enabled={showGematria}
-                  methods={gematriaMethods}
-                  onToggle={(on) => setPref(GEMATRIA_KEY, on ? "1" : "0")}
-                  onMethodsChange={(methods) => setPref(GEMATRIA_METHODS_KEY, methods.join(","))}
+                <ReaderSettings
+                  prefs={{ textView, fontSizeIndex, showSpecialLetters, showQamatsQatan, graySilent, showSpecialNikud, showMitzvot, showGematria, gematriaMethods, ketivQere, custom }}
+                  set={{
+                    textView: (v) => setPref(TEXT_VIEW_KEY, v),
+                    fontSize: (i) => setPref(FONT_SIZE_KEY, String(i)),
+                    specialLetters: (on) => setPref(SHOW_SPECIAL_KEY, on ? "1" : "0"),
+                    qamatsQatan: (on) => setPref(QAMATS_QATAN_KEY, on ? "1" : "0"),
+                    silent: (on) => setPref(SILENT_KEY, on ? "1" : "0"),
+                    specialNikud: (on) => setPref(SPECIAL_NIKUD_KEY, on ? "1" : "0"),
+                    mitzvot: (on) => setPref(MITZVOT_KEY, on ? "1" : "0"),
+                    gematria: (on) => setPref(GEMATRIA_KEY, on ? "1" : "0"),
+                    gematriaMethods: (methods) => setPref(GEMATRIA_METHODS_KEY, methods.join(",")),
+                    ketivQere: (v) => setPref(KETIV_QERE_KEY, v),
+                    custom: (v) => setPref(CUSTOM_KEY, v),
+                  }}
                 />
-                <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-stone-100 text-xs text-stone-500">
-                  קרי וכתיב:
-                  <div className="flex rounded-lg border border-stone-200 overflow-hidden" role="radiogroup" aria-label="קרי וכתיב">
-                    {KETIV_QERE_OPTIONS.map((o) => (
-                      <button
-                        key={o.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={ketivQere === o.id}
-                        title={o.title}
-                        onClick={() => setPref(KETIV_QERE_KEY, o.id)}
-                        className={`px-2 py-0.5 transition-colors ${ketivQere === o.id ? "bg-amber-600 text-white" : "bg-white hover:bg-stone-100"}`}
-                      >
-                        {o.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 pt-1.5 mt-0.5 border-t border-stone-100 text-xs text-stone-500" title="קובע את הפטרת השבוע ואת שמות הטעמים בעץ הטעמים">
-                  מנהג:
-                  <div className="flex rounded-lg border border-stone-200 overflow-hidden" role="radiogroup" aria-label="מנהג">
-                    {CUSTOMS.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={custom === c.id}
-                        onClick={() => setPref(CUSTOM_KEY, c.id)}
-                        className={`px-2 py-0.5 transition-colors ${custom === c.id ? "bg-amber-600 text-white" : "bg-white hover:bg-stone-100"}`}
-                      >
-                        {c.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
               )}
             </HeaderMenu>
           </div>
@@ -979,6 +924,8 @@ function TanakhReader() {
             <a href="/login" className="inline-block mt-3 text-amber-600 text-sm hover:underline">התחבר לשמירת התקדמות</a>
           )}
         </PageHeader>
+
+        <OfflineNotice />
 
         <WeeklyReadings custom={custom} onJump={jumpToWeekly} />
 
@@ -1154,7 +1101,7 @@ function TanakhReader() {
           )}
         </div>
 
-        {!loading && (
+        {!loading && !scrollView && (
           <LeitwordChips
             leitwords={leitwords}
             scope="passage"
@@ -1172,6 +1119,17 @@ function TanakhReader() {
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
             </svg>
           </div>
+        ) : scrollView ? (
+          <ScrollView
+            book={selectedBook.id}
+            bookHe={selectedBook.he}
+            verses={verses}
+            marks={specialLetters}
+            breaks={breaks}
+            custom={custom}
+            fontSize={fontSize}
+            highlightedVerse={highlightedVerse}
+          />
         ) : showSections ? (
           <div className="space-y-2">
             {sections.length > 1 && (

@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { NAV_GROUPS, isNavActive, type NavItem } from "./nav";
+import ThemeToggle from "./ThemeToggle";
+import { clearPersonalCaches } from "./ServiceWorker";
 
 function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate: () => void }) {
   return (
@@ -47,7 +49,7 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile top bar */}
-      <div className="md:hidden print:hidden flex items-center justify-between bg-stone-900 text-amber-100 px-4 py-3" dir="rtl">
+      <div className="theme-keep md:hidden print:hidden flex items-center justify-between bg-stone-900 text-amber-100 px-4 py-3" dir="rtl">
         <Link href="/" onClick={() => setOpen(false)} className="flame-title font-bold text-lg">
           שַׁלְהֶבֶתְ יָֽה
         </Link>
@@ -60,7 +62,7 @@ export default function Sidebar() {
       <aside
         dir="rtl"
         className={`
-          fixed right-0 top-0 h-full md:static print:hidden z-40 w-64 bg-stone-900 text-amber-100 flex flex-col
+          theme-keep fixed right-0 top-0 h-full md:static print:hidden z-40 w-64 bg-stone-900 text-amber-100 flex flex-col
           transition-transform duration-300
           ${open ? "translate-x-0" : "translate-x-full md:translate-x-0"}
         `}
@@ -95,6 +97,7 @@ export default function Sidebar() {
         </nav>
 
         <div className="shrink-0 px-6 py-4 border-t border-stone-700 space-y-1">
+          <div className="pb-2"><ThemeToggle /></div>
           {firstName && (
             <p className="text-stone-300 text-xs">שלום, {firstName}</p>
           )}
@@ -105,7 +108,7 @@ export default function Sidebar() {
           )}
           {firstName && (
             <button
-              onClick={() => signOut()}
+              onClick={() => { clearPersonalCaches(); signOut(); }}
               className="text-stone-400 hover:text-amber-300 text-xs transition-colors"
             >
               התנתק

@@ -71,3 +71,10 @@ export function getParashiyot(book: string, from: VerseRef, to: VerseRef): Paras
       clipped: compareRefs(p.start, from) < 0,
     }));
 }
+
+// Where open (פ) / closed (ס) sections end inside [from, to]: the scroll view breaks the text there
+export function getSectionBreaks(book: string, from: VerseRef, to: VerseRef): { at: VerseRef; type: "פ" | "ס" }[] {
+  return (PARASHIYOT[book] ?? [])
+    .filter((r) => r[4] && compareRefs([r[2], r[3]], from) >= 0 && compareRefs([r[2], r[3]], to) <= 0)
+    .map((r) => ({ at: [r[2], r[3]] as VerseRef, type: r[4] as "פ" | "ס" }));
+}
