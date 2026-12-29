@@ -8,9 +8,11 @@ import VerseFilterChips, { NO_FILTERS, type VerseFilters } from "./VerseFilterCh
 import LetterSearch from "./LetterSearch";
 import EventsSearch from "./EventsSearch";
 import RootLetters from "./RootLetters";
+import RootSenses from "./RootSenses";
 import WordAnalysis from "./WordAnalysis";
 import LeitwordSearch from "./LeitwordSearch";
 import type { RootItem } from "@/lib/rootLetterPattern";
+import type { RootSense, SenseMode } from "@/lib/rootSenses";
 import PageHeader from "@/app/components/PageHeader";
 import NikudKeyboard, { NikudToggle, sortMarks } from "@/app/components/NikudKeyboard";
 
@@ -171,6 +173,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
   const [rootView, setRootView] = useState<"direct" | "etymological">("direct");
   const [rootDirectTotal, setRootDirectTotal] = useState<number | null>(null);
   const [rootEtymTotal, setRootEtymTotal] = useState<number | null>(null);
+  const [rootSenses, setRootSenses] = useState<RootSense[]>([]);
+  // Ids of the chosen words of the root; empty = every meaning
+  const [senseIds, setSenseIds] = useState<string[]>([]);
+  const [senseMode, setSenseMode] = useState<SenseMode>("only");
   const [etymGroups, setEtymGroups] = useState<EtymGroup[]>([]);
   const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
   const [lastActiveGroupKey, setLastActiveGroupKey] = useState<string | null>(null);
@@ -215,6 +221,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
       setPageSize(data.pageSize ?? 500);
       setRootDirectTotal(isRoot ? (data.directTotal ?? data.total ?? 0) : null);
       setRootEtymTotal(isRoot ? (data.etymologicalTotal ?? 0) : null);
+      setRootSenses(isRoot ? (data.senses ?? []) : []);
       setMishkalWords(isMishkal ? (data.words ?? []) : []);
       if (isEtymology) {
         setEtymGroups(data.groups ?? []);
@@ -260,11 +267,12 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     return n ? "&nikud=1" : "";
   }
 
-  function rootUrl(rootValue: string, stemValue: string, formValue: string, scopeValue: string, view: "direct" | "etymological", p: number, f: VerseFilters) {
+  function rootUrl(rootValue: string, stemValue: string, formValue: string, scopeValue: string, view: "direct" | "etymological", p: number, f: VerseFilters, ids: string[] = [], mode: SenseMode = senseMode) {
     const params = new URLSearchParams({ scope: scopeValue, view, page: String(p) });
     if (rootValue) params.set("root", rootValue);
     if (stemValue && stemValue !== "all") params.set("stem", stemValue);
     if (formValue && formValue !== "all") params.set("form", formValue);
+    if (ids.length) params.set(mode, ids.join(","));
     applyFilters(params, f);
     return `/api/verses/root?${params.toString()}`;
   }
@@ -323,7 +331,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
       const whole = tab === "basic" ? "&whole=1" : "";
       search(`/api/verses/substring?q=${encodeURIComponent(lastNikudMode ? pointedQuery(q) : q)}&scope=${lastScope}${whole}&page=${p}${filterParam(lastFilters)}${nikudParam(lastNikudMode)}`, false);
     } else if (tab === "root") {
-      search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, rootView, p, lastFilters), false);
+      search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, rootView, p, lastFilters, senseIds), false);
     } else if (tab === "etymology") {
       search(etymologyUrl(lastWordQ, lastScope, lastActiveGroupKey, p, lastFilters), false);
     } else if (tab === "mishkal") {
@@ -345,6 +353,10 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     const hasRoot = rootQ.trim().length > 0;
     if (!hasRoot && stem === "all" && verbForm === "all") return;
     if (p === 1) loadRootHint(rootQ.trim());
+    // The chosen meanings stay when the same root is searched again with another binyan or scope
+    const only = rootQ.trim() === lastRootQ ? senseIds : [];
+    if (rootQ.trim() !== lastRootQ) setRootSenses([]);
+    setSenseIds(only);
     setLastRootQ(rootQ.trim());
     setLastStem(stem);
     setLastVerbForm(verbForm);
@@ -352,7 +364,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     setLastFilters(filters);
     setRootView("direct");
     setPage(p);
-    search(rootUrl(rootQ.trim(), stem, verbForm, scope, "direct", p, filters), p === 1);
+    search(rootUrl(rootQ.trim(), stem, verbForm, scope, "direct", p, filters, only), p === 1);
   }
 
   // From the roots-by-letters tab, the word analysis or a ?root= link: run the regular root
@@ -361,6 +373,8 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     setTab("root");
     setRootQ(root);
     loadRootHint(root);
+    setRootSenses([]);
+    setSenseIds([]);
     setStem("all");
     setVerbForm("all");
     setLastRootQ(root);
@@ -401,6 +415,13 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, view, 1, lastFilters), true);
   }
 
+  function changeSenses(ids: string[], mode: SenseMode = senseMode) {
+    setSenseIds(ids);
+    setSenseMode(mode);
+    if (ids.length === 0 && senseIds.length === 0) return;
+    search(rootUrl(lastRootQ, lastStem, lastVerbForm, lastScope, rootView, 1, lastFilters, ids, mode), true);
+  }
+
   function handleEtymology(e: React.FormEvent, p = 1) {
     e.preventDefault();
     if (wordQ.trim().length < 2) return;
@@ -429,10 +450,12 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
     search(etymologyUrl(lastWordQ, lastScope, key, 1, lastFilters), true);
   }
 
+  const narrowedBySense = tab === "root" && senseIds.length > 0;
   const isEmpty = searched && !loading && (
-    tab === "root" ? (rootDirectTotal ?? 0) + (rootEtymTotal ?? 0) === 0 : (total ?? 0) === 0
+    tab === "root" && !narrowedBySense ? (rootDirectTotal ?? 0) + (rootEtymTotal ?? 0) === 0 : (total ?? 0) === 0
   );
-  const showingEtym = tab === "root" && rootView === "etymological";
+  const showingEtym = tab === "root" && rootView === "etymological" && !narrowedBySense;
+  const senseWordCount = rootSenses.reduce((sum, s) => sum + s.words.length, 0);
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8" dir="rtl">
@@ -662,6 +685,16 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
               </div>
             </div>
           )}
+          {searched && senseWordCount > 1 && (
+            <RootSenses
+              senses={rootSenses}
+              selected={senseIds}
+              mode={senseMode}
+              onChange={(ids) => changeSenses(ids)}
+              onModeChange={(mode) => changeSenses(senseIds, mode)}
+              disabled={loading}
+            />
+          )}
         </div>
       )}
 
@@ -778,6 +811,8 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
         isEmpty ? (
           tab === "mishkal" ? (
             <p className="text-stone-500 text-center py-6">לא נמצאו מילים במשקל הזה בסינון שנבחר</p>
+          ) : narrowedBySense ? (
+            <p className="text-stone-500 text-center py-6">אין תוצאות במשמעויות שנבחרו</p>
           ) : lastFilters.favorites || lastFilters.unread ? (
             <p className="text-stone-500 text-center py-6">
               אין תוצאות {lastFilters.favorites && lastFilters.unread ? "באהובים שעוד לא קראת" : lastFilters.favorites ? "באהובים שלך" : "בפסוקים שעוד לא קראת"}
@@ -788,7 +823,7 @@ export default function AdvancedPage({ searchParams }: { searchParams: Promise<{
         ) : (
           <>
             {/* Sub-tabs: direct vs. etymologically-related results (root search only) */}
-            {tab === "root" && (rootEtymTotal ?? 0) > 0 && (
+            {tab === "root" && !narrowedBySense && (rootEtymTotal ?? 0) > 0 && (
               <div className="flex gap-2 mb-4">
                 <button
                   type="button"

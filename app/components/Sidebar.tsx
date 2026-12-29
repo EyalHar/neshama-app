@@ -13,7 +13,7 @@ function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean;
     <Link
       href={item.href}
       onClick={onNavigate}
-      className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+      className={`flex items-center gap-3 px-4 py-2.5 short:py-1.5 rounded-xl text-sm font-medium transition-colors ${
         active ? "bg-amber-700 text-white" : "text-stone-300 hover:bg-stone-800 hover:text-amber-200"
       }`}
     >
@@ -74,7 +74,7 @@ export default function Sidebar() {
           onClick={() => setOpen(false)}
           aria-current={pathname === "/" ? "page" : undefined}
           title="לדף הראשי"
-          className="shrink-0 block px-6 py-6 border-b border-stone-700 hover:bg-stone-800/60 transition-colors"
+          className="shrink-0 block px-6 py-6 short:py-3 border-b border-stone-700 hover:bg-stone-800/60 transition-colors"
         >
           <h1 className="flame-title text-xl font-bold leading-snug">
             שַׁלְהֶבֶתְ יָֽה
@@ -83,10 +83,10 @@ export default function Sidebar() {
         </Link>
 
         {/* Nav — scrolls on its own so the sign-in/out footer below always stays visible */}
-        <nav className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-3 py-4">
+        <nav className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:var(--color-stone-600)_transparent] px-3 py-4 short:py-2">
           {NAV_GROUPS.map((group, i) => (
-            <section key={group.title} aria-label={group.title} className={i > 0 ? "mt-5" : ""}>
-              <h2 className="px-4 mb-1.5 text-[11px] font-semibold tracking-wide text-stone-500">{group.title}</h2>
+            <section key={group.title} aria-label={group.title} className={i > 0 ? "mt-5 short:mt-2.5" : ""}>
+              <h2 className="px-4 mb-1.5 short:mb-0.5 text-[11px] font-semibold tracking-wide text-stone-500">{group.title}</h2>
               <div className="space-y-0.5">
                 {group.items.map((item) => (
                   <NavLink key={item.href} item={item} active={isNavActive(item.href, pathname)} onNavigate={() => setOpen(false)} />
@@ -96,7 +96,7 @@ export default function Sidebar() {
           ))}
         </nav>
 
-        <div className="shrink-0 px-6 py-4 border-t border-stone-700 space-y-1">
+        <div className="shrink-0 px-6 py-4 short:py-2.5 border-t border-stone-700 space-y-1">
           <div className="pb-2"><ThemeToggle /></div>
           {firstName && (
             <p className="text-stone-300 text-xs">שלום, {firstName}</p>

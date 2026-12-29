@@ -8,14 +8,17 @@ import {
   findLemmaEntries,
   fetchWordRows,
   fetchWordRowsByMorph,
+  fetchStrongsMeta,
   groupByVerse,
   filterVerses,
   resolveVerseGroup,
   parseVerbForm,
   verbGlob,
   PAGE_SIZE,
+  type LemmaWordRow,
   type WordRow,
 } from "@/lib/rootFamily";
+import { buildRootSenses, wordId } from "@/lib/rootSenses";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -26,6 +29,11 @@ export async function GET(req: NextRequest) {
   const scope = searchParams.get("scope") ?? "tanakh";
   const view = searchParams.get("view") === "etymological" ? "etymological" : "direct";
   const page = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
+  // Words of the root family to keep or to drop (ids of lib/rootSenses.ts); both empty = no narrowing
+  const wordIds = (param: string) =>
+    new Set((searchParams.get(param) ?? "").split(",").filter((id) => /^H\d+[a-z]?$/.test(id)));
+  const only = wordIds("only");
+  const without = wordIds("without");
   const hasRoot = root.length >= 2;
   if (!hasRoot && !morphGlob) return NextResponse.json({ results: [] });
 
@@ -80,10 +88,15 @@ export async function GET(req: NextRequest) {
   const etymNumbers = family.filter((n) => !seedSet.has(n));
 
   // Step 3: fetch direct matches and etymologically-expanded matches separately
-  const [directWordRows, etymWordRows] = await Promise.all([
+  const [directWordRows, etymWordRows, familyMeta] = await Promise.all([
     fetchWordRows(seedNumbers, morphGlob),
     fetchWordRows(etymNumbers, morphGlob),
+    fetchStrongsMeta(family),
   ]);
+  const familyRows = [...directWordRows, ...etymWordRows].filter(
+    (w) => (!bookIds || bookIds.includes(w.book)) && (!keep || keep(`${w.book}|${w.chapter}|${w.verse}`))
+  );
+  const senses = buildRootSenses(familyRows, familyMeta, new Set([...only, ...without]));
 
   const directGrouped = groupByVerse(directWordRows, bookIds, new Set());
   // A verse that already appears among the direct matches stays there — etymological list only
@@ -92,6 +105,28 @@ export async function GET(req: NextRequest) {
 
   const { map: directVerseMap, occurrences: directOccurrences } = filterVerses(directGrouped.verseMap, directGrouped.occurrences, keep);
   const { map: etymVerseMap, occurrences: etymOccurrences } = filterVerses(etymGrouped.verseMap, etymGrouped.occurrences, keep);
+
+  // Chosen meanings cut across the direct/etymological split (שָׁבַע "swear" and שְׁבוּעָה "oath"),
+  // so they come back as one list
+  if (only.size > 0 || without.size > 0) {
+    const isChosen = (w: LemmaWordRow) => {
+      const id = wordId(w.lemma) ?? "";
+      return (only.size === 0 || only.has(id)) && !without.has(id);
+    };
+    const chosen = groupByVerse(familyRows.filter(isChosen), null, new Set());
+    const { results, total, pages } = await resolveVerseGroup(chosen.verseMap, page);
+    return NextResponse.json({
+      results,
+      total,
+      occurrences: chosen.occurrences,
+      pages,
+      page,
+      pageSize: PAGE_SIZE,
+      directTotal: directVerseMap.size,
+      etymologicalTotal: etymVerseMap.size,
+      senses,
+    });
+  }
 
   // Only resolve (fetch verse text + paginate) the view the client is currently displaying
   const activeMap = view === "etymological" ? etymVerseMap : directVerseMap;
@@ -107,5 +142,6 @@ export async function GET(req: NextRequest) {
     pageSize: PAGE_SIZE,
     directTotal: directVerseMap.size,
     etymologicalTotal: etymVerseMap.size,
+    senses,
   });
 }

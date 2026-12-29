@@ -169,6 +169,7 @@ neshama-app/
 │   ├── middotSources.ts        ← Sefaria search for passages naming a middah; license-gated snippet + linked verses
 │   ├── divineNames.ts          ← Curated names/titles of God, key verses, findMatch() (client-safe)
 │   ├── rootFamily.ts           ← Strong's family-tree helpers
+│   ├── rootSenses.ts           ← Meanings of a searched root and their words, for narrowing the root search
 │   ├── special-letters.ts      ← Special-letter types, labels, styles
 │   └── special-letters.json    ← Snapshot of all special letters in the Tanakh (from Sefaria)
 ├── prisma/
@@ -260,7 +261,7 @@ neshama-app/
 
 ### Verse Search
 - `GET /api/verses/substring?q=&scope=&whole=&page=` — Word/substring search (500/page)
-- `GET /api/verses/root?root=&stem=&form=&scope=&view=direct|etymological&page=` — Root search via Strong's family tree, optionally intersected with a verb stem (binyan) and/or verb form filter (`form`: perfect, imperfect, imperative, participle, infinitive, infAbsolute — see `VERB_FORMS` in `lib/rootFamily.ts`); `root`, `stem` and `form` are each optional but at least one is required (200/page)
+- `GET /api/verses/root?root=&stem=&form=&scope=&view=direct|etymological&page=` — Root search via Strong's family tree, optionally intersected with a verb stem (binyan) and/or verb form filter (`form`: perfect, imperfect, imperative, participle, infinitive, infAbsolute — see `VERB_FORMS` in `lib/rootFamily.ts`), and narrowed by meaning with `only=` / `without=` (word ids from the returned `senses`); `root`, `stem` and `form` are each optional but at least one is required (200/page)
 - `GET /api/verses/mishkal?mishkal=&kind=noun|adjective&root=&scope=&page=` — Verses containing nouns/adjectives of a mishkal (per Gesenius §84–86), from the `data/noun-patterns/` snapshots; without `mishkal`, the list of mishkalim with counts (200/page)
 - `GET /api/verses/roots?l1=&l2=&l3=&l4=&scope=` — Verb roots whose letters match (empty = any; `l4` empty = triliteral, `*`/letter = quadriliteral; at least one required), with occurrence counts in the scope
 - `GET /api/verses/root-hint?root=` — For a typed 4+ letter root (e.g. כלכל), the triliteral roots its verb forms are filed under (כול)
@@ -365,7 +366,7 @@ neshama-app/
 
 ### Advanced Search
 - **Basic / Substring** — Hebrew text search with pagination
-- **Root + Binyan Search** — Enter a Hebrew root and/or filter by verb stem (Qal, Niphal, Piel, Pual, Hiphil, Hophal, Hithpael) and/or verb form (perfect, imperfect, imperative, participle, infinitive construct, infinitive absolute); when several are set, results are intersected (word must match the root family *and* the chosen binyan). Root alone maps to a Strong's number and BFS-expands to the full family tree with a direct vs. etymological view toggle; binyan alone (no root) is a plain morph-code filter with no etymological view. Scope filter (All / Torah / Nevi'im / Ketuvim)
+- **Root + Binyan Search** — Enter a Hebrew root and/or filter by verb stem (Qal, Niphal, Piel, Pual, Hiphil, Hophal, Hithpael) and/or verb form (perfect, imperfect, imperative, participle, infinitive construct, infinitive absolute); when several are set, results are intersected (word must match the root family *and* the chosen binyan). Root alone maps to a Strong's number and BFS-expands to the full family tree with a direct vs. etymological view toggle; binyan alone (no root) is a plain morph-code filter with no etymological view. Scope filter (All / Torah / Nevi'im / Ketuvim). "סינון לפי משמעות" under the form lists the root's meanings (שבע: seven / swear / sated) and their words, to keep only the chosen ones or to leave them out
 - **Roots by Letters** — Three letter selectors (one per root position, each "any" or one of 22 letters) list every matching verb root with its count in the chosen scope; clicking a root runs the root search
 - **What is the root? (`?tab=analyze`)** — Type a word as it appears in a verse (רדידי) → its dictionary entry (רָדִיד), how it is built (noun, construct + possessive "שלי"), and Strong's chain to the root (← רָדַד), with a button opening the root's whole family. The same analysis appears above the substring search results (not the basic search, to keep it light)
 - **First/Last Letter in Verse** — Verses starting and/or ending with chosen Hebrew letters
@@ -398,6 +399,7 @@ neshama-app/
 
 ### Biblical Events
 - Enter an event name → Groq returns up to 10 source verses with explanations; verse text is fetched from Sefaria and unresolvable references are dropped
+- Sources from the same chapter are shown together as one passage, in verse order, with one reader link and one read button
 - "Search more" fetches additional sources, excluding ones already shown
 - Sources can be marked read and opened in the reader
 

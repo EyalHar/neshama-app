@@ -1,6 +1,6 @@
 import Groq from "groq-sdk";
 import { NextRequest, NextResponse } from "next/server";
-import { stripVerseHtml } from "@/lib/tanakh";
+import { TANAKH_BOOKS, stripVerseHtml } from "@/lib/tanakh";
 import { requireSignedIn } from "@/lib/apiGuards";
 
 const client = new Groq({ apiKey: process.env.GROQ_API_KEY });
@@ -45,11 +45,20 @@ async function fetchVerseFromSefaria(ref: string): Promise<string | null> {
   }
 }
 
-function parseSefRef(ref: string): { book: string; chapter: number; verse: number } | null {
-  // Match "Book Chapter:Verse" and also "Book Chapter:Verse-EndVerse" ranges — take first verse
-  const match = ref.match(/^(.+?)\s+(\d+):(\d+)/);
-  if (!match) return null;
-  return { book: match[1], chapter: parseInt(match[2]), verse: parseInt(match[3]) };
+// The model sometimes writes a book its own way ("Psalm 106:9", "2 Kings"): map it to our book id,
+// or the reader link and the read mark would point at a book that doesn't exist
+function bookId(name: string): string | null {
+  const wanted = name.trim().toLowerCase().replace(/^1 /, "i ").replace(/^2 /, "ii ").replace(/^psalm$/, "psalms");
+  return TANAKH_BOOKS.find((b) => b.id.toLowerCase() === wanted)?.id ?? null;
+}
+
+// "Book Chapter:Verse", or a range inside one chapter, "Book Chapter:Verse-EndVerse"
+function parseSefRef(ref: string): { book: string; chapter: number; verse: number; verseEnd: number } | null {
+  const match = ref.match(/^(.+?)\s+(\d+):(\d+)(?:\s*[-–]\s*(\d+)(?!\d*:))?/);
+  const book = match && bookId(match[1]);
+  if (!book) return null;
+  const verse = parseInt(match[3]);
+  return { book, chapter: parseInt(match[2]), verse, verseEnd: Math.max(verse, parseInt(match[4] ?? match[3])) };
 }
 
 export async function POST(request: NextRequest) {
@@ -98,6 +107,7 @@ export async function POST(request: NextRequest) {
           book: parsed?.book ?? "",
           chapter: parsed?.chapter ?? 0,
           verse: parsed?.verse ?? 0,
+          verseEnd: parsed?.verseEnd ?? 0,
         };
       })
     );

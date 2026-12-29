@@ -28,6 +28,7 @@ export async function findLemmaEntries<T>(columns: string, plain: string): Promi
 
 export type StrongsRow = { number: string; derivedFrom: string };
 export type WordRow = { book: string; chapter: number; verse: number; word: string };
+export type LemmaWordRow = WordRow & { lemma: string };
 export type VerseGroup = { book: string; chapter: number; verse: number; forms: Set<string> };
 
 // `derivedFrom` is a comma-separated list of Strong's numbers with no surrounding spaces
@@ -104,11 +105,11 @@ export function verbGlob(stem: string | null, form: VerbForm | null): string {
   return `*V${stem ?? "?"}${form ? `[${VERB_FORMS[form]}]` : ""}*`;
 }
 
-export async function fetchWordRows(numbers: string[], morphGlob: string | null): Promise<WordRow[]> {
+export async function fetchWordRows(numbers: string[], morphGlob: string | null): Promise<LemmaWordRow[]> {
   if (numbers.length === 0) return [];
   const plain = numbers.map((n) => n.replace(/^H/, ""));
   const morphFilter = morphGlob ? ` AND morph GLOB ?` : "";
-  const rows = await prisma.$queryRawUnsafe<(WordRow & { lemma: string })[]>(
+  const rows = await prisma.$queryRawUnsafe<LemmaWordRow[]>(
     `SELECT book, chapter, verse, word, lemma FROM "WordEntry"
      WHERE (${plain.map(() => `lemma LIKE ?`).join(" OR ")})${morphFilter}`,
     ...plain.map((n) => `%${n}%`), ...(morphGlob ? [morphGlob] : [])

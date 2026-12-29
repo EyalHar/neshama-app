@@ -25,10 +25,11 @@ export default function QuizActions({
   async function doMarkAsRead() {
     if (!session || !markAsRead) return;
     setMarking(true);
-    await fetch("/api/tanakh", {
+    // completeRange only adds read marks; POST /api/tanakh toggles, and would unmark a verse already read
+    await fetch("/api/tanakh/bulk", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ book, chapter, verse, totalVerses: 0 }),
+      body: JSON.stringify({ action: "completeRange", book, verses: [[chapter, verse]] }),
     });
     setMarking(false);
     window.dispatchEvent(new CustomEvent("tanakh-stats-update"));

@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-npm run dev       # Start dev server (localhost:3000)
+npm run dev       # Start dev server (localhost:3000), on Webpack: Turbopack hung or looped here (see below)
 npm run build     # Production build
 npm run lint      # ESLint check
 
@@ -20,6 +20,9 @@ npx prisma studio            # Open DB browser UI
 ```
 
 No test suite exists in this project.
+
+### Why `dev` uses `--webpack`
+On Next 16.2.6 the default Turbopack dev server failed here twice (December 2026): it logged `Can't resolve './theme-dark.css'` and spawned over 1,000 `postcss.js` processes until memory ran out, and later hung at full CPU without answering any request. The cause is not known; the same pages work on Webpack. Before going back to Turbopack, watch the node process count and memory.
 
 ### Opening the dev server from a phone
 `next.config.ts` allows `192.168.1.*` in `allowedDevOrigins`; Next 16 otherwise blocks dev resources (HMR, chunks) for any host but `localhost`, so pages load without being interactive. Google sign-in cannot work on a private-IP address (Google rejects such redirect URIs); it needs a public HTTPS domain such as an ngrok tunnel, not set up yet. Before exposing the site publicly, every route that writes or costs must be guarded (see *Guarded routes*).
@@ -52,7 +55,7 @@ When a verse is toggled read, `POST /api/tanakh` checks verse → chapter → bo
 Progress updates dispatch a custom DOM event `tanakh-stats-update` on `window`. The Sidebar listens for it and refetches `/api/tanakh/stats`. Do not replace this with context — the Sidebar is rendered in the root layout outside the page tree.
 
 ### Sidebar layout
-The root `body` is viewport-height with `overflow-hidden`, so the Sidebar can't grow past the screen. Its `nav` is the only scrolling part (`flex-1 min-h-0 overflow-y-auto`), while the title and the sign-in/out footer are `shrink-0`. The sidebar has 8 links in three groups (`NAV_GROUPS` in `app/components/nav.ts`): reading/search/"גלה", personal and community, experiences (quiz, neshama). The study tools are not in the sidebar: they are cards on `/discover`, grouped by topic in `app/discover/tools.tsx` (`TOOL_GROUPS`, also used by the home page), and "גלה" is active on any of their pages. Add a new study page there, not to the sidebar. There is no "ראשי" item: the site title links home. Keep the nav scroll anyway, so the footer with the "התחבר" link is never clipped on short screens.
+The root `body` is viewport-height with `overflow-hidden`, so the Sidebar can't grow past the screen. Its `nav` is the only scrolling part (`flex-1 min-h-0 overflow-y-auto`), while the title and the sign-in/out footer are `shrink-0`. The sidebar has 8 links in three groups (`NAV_GROUPS` in `app/components/nav.ts`): reading/search/"גלה", personal and community, experiences (quiz, neshama). The study tools are not in the sidebar: they are cards on `/discover`, grouped by topic in `app/discover/tools.tsx` (`TOOL_GROUPS`, also used by the home page), and "גלה" is active on any of their pages. Add a new study page there, not to the sidebar. There is no "ראשי" item: the site title links home. On low screens (the `short` variant in `globals.css`, up to 760px high) the spacing tightens so all links fit. Keep the nav scroll anyway, with its thin visible scrollbar, so the footer with the "התחבר" link is never clipped on short screens.
 
 ### Page titles
 Every page's title is `app/components/PageHeader.tsx`: the title and a thin gold rule across the page. Study tools also get a category line, "גלה · <group>", from the URL via `pageCategory()` in `nav.ts`, so a new tool gets it for free once it is in `TOOL_GROUPS`. Sidebar pages have none (the sidebar already marks them). `/neshama` keeps its own emotion-themed title.
@@ -62,6 +65,9 @@ Every page's title is `app/components/PageHeader.tsx`: the title and a thin gold
 
 ### Root search BFS
 `GET /api/verses/root` resolves a Hebrew root to a Strong's number, then does a BFS through `StrongsEntry.derivedFrom` (comma-separated Strong's numbers) to build a family tree. "Direct" view shows only the queried root's verses; "etymological" view includes all descendants.
+
+### Root search: narrowing by meaning
+`lib/rootSenses.ts` groups the family's words by the searched entry they derive from (שבע: swear H7650, seven H7651, sated H7646); words from two senses (שָׁבוּעַ) go to "mixed" and proper names to "names", since Strong's doesn't decide. Word ids keep OSHB's homograph letter (`H6030b`). `only=` / `without=` (comma-separated ids) filter **words**, not verses: with `without`, a verse that also holds another word of the family stays. Either one returns a single list, with no direct / etymological split. The meanings are picked from a list, not typed, because Strong's definitions are in English.
 
 ### Book IDs
 Book IDs are English (`"Genesis"`, `"I Samuel"`, etc.) — they must match Sefaria's reference format exactly. The canonical list is `TANAKH_BOOKS` in `lib/tanakh.ts`. Never use Hebrew names as database keys.
